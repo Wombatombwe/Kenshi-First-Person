@@ -1,0 +1,4 @@
+LIBRARY KFPC_x64
+EXPORTS
+    dllStartPlugin
+    dllStopPlugin
