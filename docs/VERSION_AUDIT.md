@@ -149,3 +149,25 @@ Live 0.3.1 result (2026-12-13 21:50 local): `Character::getPosition` (0x5CE680, 
 ## Диагностический build — 0.3.2
 
 0.3.2-stage2-camera-probe resolves RTTI against the module that owns the vtable and dumps CameraClass `+0x0..+0xC0` every 3 s (max 60 lines) to locate the rotation fields.
+
+Live 0.3.2 result (2026-12-13 21:57 local): with RTTI resolved through the owning module, CameraClass `+0x58` and `+0x70` are `Ogre::SceneNode`, `+0x68` is `Ogre::Camera`; `+0x28` and `+0x80` hold `hand` values (same vtable as PlayerInterface+0xF0), and `+0xA4` tracks a height near the character's Y. The KenshiLib CameraClass layout therefore holds on 1.0.68. `yaw`/`pitch` at `+0x18/+0x1C` stayed 0 while rotating, so the view rotation is read from the OGRE nodes, not from these fields.
+
+## Этап 3 — 0.4.0 камера от первого лица (прототип)
+
+`src/camera.cpp`. По F6 (F2 в Kenshi — скорость игры) камера игры переносится к глазам выбранного персонажа:
+- `Ogre::Camera*` = `PlayerInterface+0x30 → CameraClass+0x68`, проверяется по экспортированному vtable `??_7Camera@Ogre@@6BMovableObject@1@@`.
+- Тело = `Character+0x448 → AnimationClass+0xA8` (`Ogre::Entity`, проверка по vtable), позиция глаз = derived position узла тела + `FirstPersonEyeHeight` (по умолчанию 17 ед., ~10.8 ед./м).
+- Меняется только *локальная* позиция камеры под её узлом (игра переписывает узлы каждый кадр, но не локальную позицию камеры); near clip ставится в `FirstPersonNearClip`. Выход по F6 возвращает сохранённые значения.
+- Ставится в `frameStarted` и в слоте 2 listener (`framePostAnimationUpdates`). Поворот пока остаётся за штатным управлением камерой.
+- Все вызовы OGRE под SEH; при сбое функция камеры отключается до перезапуска. Настройки перечитываются при каждом включении.
+
+Подход к камере взят из MIT-заметки (см. выше); код не копировался.
+
+Live 0.4.0 result (2026-12-13 22:05 local): F6 moved the camera into the character's head (screenshots show the hair/beard from inside), restore on second F6 logged. `saved_local=(0,0,0)`, original near clip 5. The user reports the view trails the character while running.
+
+## 0.4.1 — камера по кости головы
+
+- Ищется кость `Bip01 Head` (перебор `Skeleton::getBone(index)` + `OldNode::getName`; имя сверяется с обоими вариантами раскладки `std::string` MSVC 2010).
+- Глаза = позиция кости в пространстве entity × `_getParentNodeFullTransform` + `FirstPersonEyeOffset` (1.5 ед.) вверх. Без кости — прежняя схема с `FirstPersonEyeHeight`.
+- `HideHeadInFirstPerson=1`: каждый кадр `OldBone::setBoneSize(0.01)` на кость головы (голова, волосы, борода).
+- Трассировка движения 2 раза в секунду с меткой колбэка (`started`/`post_anim`), чтобы найти отставание при беге.

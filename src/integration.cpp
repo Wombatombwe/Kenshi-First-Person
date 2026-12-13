@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "camera.h"
 #include "log.h"
 
 #include <algorithm>
@@ -423,7 +424,13 @@ bool __fastcall observed_frame_started(void*, const void*) {
     probe_selected_character();
     probe_layouts(g_last_player_interface, g_last_character);
   }
+  camera_frame(g_last_player_interface, g_last_character, "started");
   return true;
+}
+
+// Slot 2 in Lo-Fi's FrameListener: fires after this frame's skeleton animation update.
+void __fastcall observed_post_animation(void*) {
+  camera_frame(g_last_player_interface, g_last_character, "post_anim");
 }
 
 const IMAGE_SECTION_HEADER* find_section(const IMAGE_NT_HEADERS64* nt,
@@ -532,6 +539,8 @@ bool start_ogre_frame_observer() {
   std::copy_n(base_vtable, g_listener_vtable.size(), g_listener_vtable.begin());
   g_listener_vtable[0] = reinterpret_cast<void*>(
       static_cast<FrameCallbackFn>(&observed_frame_started));
+  g_listener_vtable[2] = reinterpret_cast<void*>(&observed_post_animation);
+  camera_init(g_ogre_module);
   g_listener.vtable = g_listener_vtable.data();
 
   add_listener(g_ogre_root, &g_listener);
@@ -548,6 +557,7 @@ void stop_ogre_frame_observer() {
   if (!g_listener_installed) {
     return;
   }
+  camera_shutdown();
   if (g_ogre_root && g_remove_frame_listener) {
     g_remove_frame_listener(g_ogre_root, &g_listener);
     log_info("OGRE observer: frame listener removed");
