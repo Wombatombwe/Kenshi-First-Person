@@ -137,3 +137,9 @@ Version 0.2.9 widens guarded read-only windows to candidate `+0x280` and child `
 ## Диагностический build — 0.3.0
 
 0.2.x всегда читал `PlayerInterface+0xF0` как указатель и вызывал `Hand::getCharacter` по этому адресу. В логах это был стабильный адрес модуля, а `Character*` оставался null при `selection_count=1`. Thunk `getCharacter` (`mov rdx,rcx; lea rcx,[GameWorld-0x180]; mov r8b,1; jmp`) ожидает `this` = объект `hand`. 0.3.0 вызывает getter с `this = PlayerInterface+0xF0` (встроенное значение), без широких дампов 0.2.9. Камера и движение не добавляются.
+
+Live 0.3.0 result (2026-12-13 21:45 local): exact profile and OGRE callback passed. Calling `Hand::getCharacter` with `this = PlayerInterface+0xF0` returned `0x1487f6b28` with RTTI `.?AVCharacterHuman@@` (state 8) once the loaded save finished loading; the old pointer path still returned null. This matches KenshiLib's `PlayerInterface::selectedCharacter` (embedded `hand`, which has a vtable at +0). **Selected Character access is confirmed on 1.0.68.**
+
+## Диагностический build — 0.3.1
+
+0.3.1-stage2-layout-probe keeps 0.3.0 and, once a Character is resolved, logs every 5 s (max 40 lines): `Character::getPosition` (RVA 0x5CE680, hidden return pointer ABI, SEH-guarded, disabled on fault), `Character+0x640` movement and `+0x648` body with RTTI names, and `PlayerInterface+0x30` CameraClass fields (yaw/pitch, center/node SceneNodes, Ogre::Camera*, free-camera flag). Offsets come from KenshiLib (see `docs/KENSHILIB_REFERENCE.md`) and are being verified here. Read-only apart from the getter call.

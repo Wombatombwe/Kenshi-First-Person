@@ -301,6 +301,108 @@ void probe_selected_character() {
   }
 }
 
+struct Vec3 {
+  float x, y, z;
+};
+using CharacterGetPositionFn = Vec3*(__fastcall*)(void*, Vec3*);
+
+bool guarded_read_f32(const void* address, float* value) {
+  if (!value || !readable_range(address, sizeof(float))) {
+    return false;
+  }
+  __try {
+    *value = *reinterpret_cast<const float*>(address);
+    return true;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return false;
+  }
+}
+
+bool guarded_get_position(CharacterGetPositionFn function, void* character, Vec3* out) {
+  __try {
+    function(character, out);
+    return true;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return false;
+  }
+}
+
+void* field_pointer(void* base, size_t offset) {
+  void* value = nullptr;
+  if (!base) {
+    return nullptr;
+  }
+  guarded_read_pointer(
+      reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(base) + offset), &value);
+  return value;
+}
+
+void append_pointer_with_type(std::ostringstream& message, const char* label, void* pointer) {
+  message << ' ' << label << "=0x" << std::hex << reinterpret_cast<uintptr_t>(pointer);
+  if (pointer) {
+    const char* type_name = rtti_type_name(pointer);
+    if (type_name && type_name[0]) {
+      message << '(' << type_name << ')';
+    }
+  }
+}
+
+// 0.3.1: read-only check of KenshiLib-derived layouts on 1.0.68.
+// Character::getPosition, Character+0x640/+0x648, PlayerInterface+0x30 -> CameraClass
+// (+0x18 yaw, +0x1C pitch, +0x58 center node, +0x68 Ogre::Camera*, +0x70 node, +0xBF free cam).
+ULONGLONG g_last_layout_probe_ms = 0;
+int g_layout_probe_lines = 0;
+bool g_position_faulted = false;
+
+void probe_layouts(void* player_interface, void* character) {
+  if (!character || g_layout_probe_lines >= 40) {
+    return;
+  }
+  const ULONGLONG now = GetTickCount64();
+  if (now - g_last_layout_probe_ms < 5000) {
+    return;
+  }
+  g_last_layout_probe_ms = now;
+  ++g_layout_probe_lines;
+
+  const auto* image = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+  std::ostringstream message;
+  message << "layout probe:";
+  if (!g_position_faulted) {
+    Vec3 pos{};
+    const auto get_position = reinterpret_cast<CharacterGetPositionFn>(
+        const_cast<uint8_t*>(image) + 0x005CE680);
+    if (guarded_get_position(get_position, character, &pos)) {
+      message << " position=(" << pos.x << ',' << pos.y << ',' << pos.z << ')';
+    } else {
+      g_position_faulted = true;
+      message << " position=FAULT(disabled)";
+    }
+  }
+  append_pointer_with_type(message, "movement_0x640", field_pointer(character, 0x640));
+  append_pointer_with_type(message, "body_0x648", field_pointer(character, 0x648));
+
+  void* camera_class = field_pointer(player_interface, 0x30);
+  append_pointer_with_type(message, "camera_class_0x30", camera_class);
+  if (camera_class) {
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    const auto base = reinterpret_cast<uintptr_t>(camera_class);
+    if (guarded_read_f32(reinterpret_cast<const void*>(base + 0x18), &yaw) &&
+        guarded_read_f32(reinterpret_cast<const void*>(base + 0x1C), &pitch)) {
+      message << " yaw=" << yaw << " pitch=" << pitch;
+    }
+    append_pointer_with_type(message, "center_0x58", field_pointer(camera_class, 0x58));
+    append_pointer_with_type(message, "ogre_camera_0x68", field_pointer(camera_class, 0x68));
+    append_pointer_with_type(message, "node_0x70", field_pointer(camera_class, 0x70));
+    uint64_t flags = 0;
+    if (guarded_read_u64(reinterpret_cast<const void*>(base + 0xB8), &flags)) {
+      message << " free_camera_0xBF=" << std::dec << ((flags >> 56) & 0xFF);
+    }
+  }
+  log_info(message.str());
+}
+
 bool __fastcall observed_frame_started(void*, const void*) {
   if (InterlockedExchange(&g_frame_logged, 1) == 0) {
     log_info("OGRE frame observer: first frame callback received");
@@ -309,6 +411,7 @@ bool __fastcall observed_frame_started(void*, const void*) {
   if (now - g_last_character_probe_ms >= 1000) {
     g_last_character_probe_ms = now;
     probe_selected_character();
+    probe_layouts(g_last_player_interface, g_last_character);
   }
   return true;
 }
