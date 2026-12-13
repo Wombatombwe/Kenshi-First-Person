@@ -10,6 +10,9 @@ MouseSensitivity=1.00
 InvertY=0
 HideHeadInFirstPerson=1
 ThirdPersonDistance=3.5
+; Eye height above the character body node, Kenshi units (~10.8 per metre). Re-read on every toggle.
+FirstPersonEyeHeight=17.0
+FirstPersonNearClip=1.0
 
 [Movement]
 Forward=W
@@ -29,7 +32,7 @@ ApproachTargetIfOutOfRange=1
 
 [Hotkeys]
 ToggleDirectControl=F1
-ToggleCamera=F2
+ToggleCamera=F6
 PingWheel=Q
 FreeCursor=ALT
 

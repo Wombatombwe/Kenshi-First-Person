@@ -149,6 +149,8 @@ Settings load_settings(const std::wstring& game_dir) {
   apply_bool(table, "camera", "inverty", s.invert_y);
   apply_bool(table, "camera", "hideheadinfirstperson", s.hide_head_in_first_person);
   apply_float(table, "camera", "thirdpersondistance", s.third_person_distance);
+  apply_float(table, "camera", "firstpersoneyeheight", s.first_person_eye_height);
+  apply_float(table, "camera", "firstpersonnearclip", s.first_person_near_clip);
 
   apply_string(table, "movement", "forward", s.forward);
   apply_string(table, "movement", "backward", s.backward);

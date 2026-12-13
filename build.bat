@@ -37,8 +37,8 @@ if not exist "%OUT%" mkdir "%OUT%"
 cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W4 /DNDEBUG /DUNICODE /D_UNICODE ^
   /Fe:"%OUT%\KFPC_x64.dll" /Fo"%OUT%\\" /LD ^
   "%SRC%\plugin.cpp" "%SRC%\paths.cpp" "%SRC%\log.cpp" "%SRC%\config.cpp" "%SRC%\version.cpp" ^
-  "%SRC%\integration.cpp" ^
-  /link /DLL /DEF:"%SRC%\KFPC.def" bcrypt.lib
+  "%SRC%\integration.cpp" "%SRC%\camera.cpp" ^
+  /link /DLL /DEF:"%SRC%\KFPC.def" bcrypt.lib user32.lib
 
 if errorlevel 1 exit /b 1
 echo Built %OUT%\KFPC_x64.dll
