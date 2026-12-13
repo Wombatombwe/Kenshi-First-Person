@@ -9,7 +9,7 @@
 namespace kfpc {
 
 constexpr const char* kPluginName = "KFPC";
-constexpr const char* kPluginVersion = "0.3.1-stage2-layout-probe";
+constexpr const char* kPluginVersion = "0.3.2-stage2-camera-probe";
 
 std::wstring module_directory();
 std::wstring game_directory();

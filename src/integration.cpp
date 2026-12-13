@@ -190,7 +190,16 @@ const char* rtti_type_name(void* object) {
   if (signature != 1 || type_rva == 0) {
     return "";
   }
-  const auto* image = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+  // The type descriptor RVA is relative to the module that owns the vtable
+  // (OGRE classes live in OgreMain_x64.dll, not in kenshi_x64.exe).
+  HMODULE owner = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(vtable), &owner) ||
+      !owner) {
+    return "";
+  }
+  const auto* image = reinterpret_cast<const uint8_t*>(owner);
   const char* name = reinterpret_cast<const char*>(image + type_rva + 16);
   if (!readable_range(name, 8)) {
     return "";
@@ -355,11 +364,11 @@ int g_layout_probe_lines = 0;
 bool g_position_faulted = false;
 
 void probe_layouts(void* player_interface, void* character) {
-  if (!character || g_layout_probe_lines >= 40) {
+  if (!character || g_layout_probe_lines >= 60) {
     return;
   }
   const ULONGLONG now = GetTickCount64();
-  if (now - g_last_layout_probe_ms < 5000) {
+  if (now - g_last_layout_probe_ms < 3000) {
     return;
   }
   g_last_layout_probe_ms = now;
@@ -395,6 +404,7 @@ void probe_layouts(void* player_interface, void* character) {
     append_pointer_with_type(message, "center_0x58", field_pointer(camera_class, 0x58));
     append_pointer_with_type(message, "ogre_camera_0x68", field_pointer(camera_class, 0x68));
     append_pointer_with_type(message, "node_0x70", field_pointer(camera_class, 0x70));
+    append_guarded_qwords(message, "camera_window", camera_class, 0, 25);
     uint64_t flags = 0;
     if (guarded_read_u64(reinterpret_cast<const void*>(base + 0xB8), &flags)) {
       message << " free_camera_0xBF=" << std::dec << ((flags >> 56) & 0xFF);

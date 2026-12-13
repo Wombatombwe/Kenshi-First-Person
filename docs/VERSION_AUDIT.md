@@ -143,3 +143,9 @@ Live 0.3.0 result (2026-12-13 21:45 local): exact profile and OGRE callback pass
 ## Диагностический build — 0.3.1
 
 0.3.1-stage2-layout-probe keeps 0.3.0 and, once a Character is resolved, logs every 5 s (max 40 lines): `Character::getPosition` (RVA 0x5CE680, hidden return pointer ABI, SEH-guarded, disabled on fault), `Character+0x640` movement and `+0x648` body with RTTI names, and `PlayerInterface+0x30` CameraClass fields (yaw/pitch, center/node SceneNodes, Ogre::Camera*, free-camera flag). Offsets come from KenshiLib (see `docs/KENSHILIB_REFERENCE.md`) and are being verified here. Read-only apart from the getter call.
+
+Live 0.3.1 result (2026-12-13 21:50 local): `Character::getPosition` (0x5CE680, hidden-return ABI) works and tracks walking (e.g. `(-50958.9,1519.8,3021.4)` → `(-50969.3,1517.69,3026.73)`). `Character+0x640` RTTI `CharMovement`, `+0x648` RTTI `CharBody` — KenshiLib offsets hold. `PlayerInterface+0x30` gives a CameraClass candidate, but KenshiLib's yaw/pitch (+0x18/+0x1C) stayed 0 while the user rotated the camera, so that layout is unconfirmed. RTTI names for OGRE objects were garbage because the type RVA was resolved against the exe instead of the vtable's module.
+
+## Диагностический build — 0.3.2
+
+0.3.2-stage2-camera-probe resolves RTTI against the module that owns the vtable and dumps CameraClass `+0x0..+0xC0` every 3 s (max 60 lines) to locate the rotation fields.
