@@ -1,0 +1,13 @@
+---
+description: KFPC workspace vs Kenshi game root, and native-plugin safety
+alwaysApply: true
+---
+
+# KFPC project rules
+
+- Workspace is the git repo `C:\Cursor Kenshi\Kenshi-First-Person`. All new/edited sources, docs, configs, and build scripts live here.
+- Game root is `C:\Gamesteam\steamapps\common\Kenshi`. Read-only: inspect version and logs only. Never write there unless the user explicitly asks to install a build.
+- Target is native KFPC: first/third person, WASD, one-press attack, hold-to-block, companions/pings on top of vanilla systems.
+- Do not invent RVAs, signatures, or SDK headers. Do not teleport, edit HP, or rewrite saves for gameplay.
+- Manual control is the selected character only; keep squad AI. Suspend combat clicks when UI is open.
+- Skyrim skill/docs do not apply. Follow `.cursor/skills/kenshi-kfpc/SKILL.md`.
