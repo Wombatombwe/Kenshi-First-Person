@@ -17,6 +17,7 @@ struct Settings {
   float third_person_distance = 3.5f;
   float first_person_eye_height = 17.0f;  // Kenshi units (~10.8 per metre) above the body node
   float first_person_near_clip = 1.0f;
+  float first_person_eye_offset = 1.5f;  // above the "Bip01 Head" bone, Kenshi units
 
   std::string forward = "W";
   std::string backward = "S";

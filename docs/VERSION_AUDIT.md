@@ -162,3 +162,12 @@ Live 0.3.2 result (2026-12-13 21:57 local): with RTTI resolved through the ownin
 - Все вызовы OGRE под SEH; при сбое функция камеры отключается до перезапуска. Настройки перечитываются при каждом включении.
 
 Подход к камере взят из MIT-заметки (см. выше); код не копировался.
+
+Live 0.4.0 result (2026-12-13 22:05 local): F6 moved the camera into the character's head (screenshots show the hair/beard from inside), restore on second F6 logged. `saved_local=(0,0,0)`, original near clip 5. The user reports the view trails the character while running.
+
+## 0.4.1 — камера по кости головы
+
+- Ищется кость `Bip01 Head` (перебор `Skeleton::getBone(index)` + `OldNode::getName`; имя сверяется с обоими вариантами раскладки `std::string` MSVC 2010).
+- Глаза = позиция кости в пространстве entity × `_getParentNodeFullTransform` + `FirstPersonEyeOffset` (1.5 ед.) вверх. Без кости — прежняя схема с `FirstPersonEyeHeight`.
+- `HideHeadInFirstPerson=1`: каждый кадр `OldBone::setBoneSize(0.01)` на кость головы (голова, волосы, борода).
+- Трассировка движения 2 раза в секунду с меткой колбэка (`started`/`post_anim`), чтобы найти отставание при беге.

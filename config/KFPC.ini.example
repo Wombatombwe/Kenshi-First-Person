@@ -13,6 +13,8 @@ ThirdPersonDistance=3.5
 ; Eye height above the character body node, Kenshi units (~10.8 per metre). Re-read on every toggle.
 FirstPersonEyeHeight=17.0
 FirstPersonNearClip=1.0
+; Eye offset above the "Bip01 Head" bone (used when the head bone is found).
+FirstPersonEyeOffset=1.5
 
 [Movement]
 Forward=W

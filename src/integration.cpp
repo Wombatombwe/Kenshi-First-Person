@@ -424,13 +424,13 @@ bool __fastcall observed_frame_started(void*, const void*) {
     probe_selected_character();
     probe_layouts(g_last_player_interface, g_last_character);
   }
-  camera_frame(g_last_player_interface, g_last_character);
+  camera_frame(g_last_player_interface, g_last_character, "started");
   return true;
 }
 
 // Slot 2 in Lo-Fi's FrameListener: fires after this frame's skeleton animation update.
 void __fastcall observed_post_animation(void*) {
-  camera_frame(g_last_player_interface, g_last_character);
+  camera_frame(g_last_player_interface, g_last_character, "post_anim");
 }
 
 const IMAGE_SECTION_HEADER* find_section(const IMAGE_NT_HEADERS64* nt,

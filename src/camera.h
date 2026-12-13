@@ -9,7 +9,7 @@ namespace kfpc {
 // saved local position returns the normal camera exactly. Rotation stays with the game's
 // own camera controls in this version.
 bool camera_init(void* ogre_module);
-void camera_frame(void* player_interface, void* character);
+void camera_frame(void* player_interface, void* character, const char* source);
 void camera_shutdown();
 
 }  // namespace kfpc

@@ -11,6 +11,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <sstream>
 #include <string>
 
@@ -32,6 +33,13 @@ using CameraGetVec3RefFn = const Vec3*(__fastcall*)(const void* camera);
 using CameraSetVec3Fn = void(__fastcall*)(void* camera, const Vec3* value);
 using GetNearClipFn = float(__fastcall*)(const void* frustum);
 using SetNearClipFn = void(__fastcall*)(void* frustum, float value);
+using GetSkeletonFn = void*(__fastcall*)(const void* entity);
+using SkeletonNumBonesFn = unsigned short(__fastcall*)(const void* skeleton);
+using SkeletonBoneByIndexFn = void*(__fastcall*)(const void* skeleton, unsigned short index);
+using OldNodeNameFn = const void*(__fastcall*)(const void* node);  // const std::string& (MSVC 2010)
+using OldNodeVec3RefFn = const Vec3*(__fastcall*)(const void* node);
+using MatrixRefFn = const float*(__fastcall*)(const void* movable);  // const Matrix4& (row-major)
+using SetBoneSizeFn = void(__fastcall*)(void* bone, const Vec3* size);
 
 struct OgreApi {
   NodeVec3Fn derived_position = nullptr;     // Node::_getDerivedPositionUpdated
@@ -44,6 +52,14 @@ struct OgreApi {
   SetNearClipFn set_near_clip = nullptr;
   const void* entity_vtable = nullptr;  // ??_7Entity@Ogre@@6BMovableObject@1@@
   const void* camera_vtable = nullptr;  // ??_7Camera@Ogre@@6BMovableObject@1@@
+  GetSkeletonFn get_skeleton = nullptr;            // Entity::getSkeleton
+  SkeletonNumBonesFn num_bones = nullptr;          // Skeleton::getNumBones
+  SkeletonBoneByIndexFn bone_by_index = nullptr;   // Skeleton::getBone(unsigned short)
+  OldNodeNameFn bone_name = nullptr;               // OldNode::getName
+  OldNodeVec3RefFn bone_derived_position = nullptr;  // OldNode::_getDerivedPosition (skeleton space)
+  MatrixRefFn parent_full_transform = nullptr;     // MovableObject::_getParentNodeFullTransform
+  SetBoneSizeFn set_bone_size = nullptr;           // Lo-Fi OldBone::setBoneSize
+  CameraGetVec3RefFn camera_derived_position = nullptr;  // Camera::getDerivedPosition
 };
 
 OgreApi g_api;
@@ -55,10 +71,17 @@ void* g_camera = nullptr;
 Vec3 g_saved_local_position{};
 float g_saved_near_clip = 0.0f;
 float g_eye_height = 17.0f;
+float g_eye_offset = 1.5f;
+bool g_hide_head = true;
+void* g_bone_entity = nullptr;   // entity the cached bones belong to
+void* g_head_bone = nullptr;     // "Bip01 Head"
+bool g_head_lookup_logged = false;
+ULONGLONG g_last_trace_ms = 0;
+int g_trace_lines = 0;
 float g_near_clip = 1.0f;
 int g_toggle_vk = VK_F6;
 bool g_toggle_was_down = false;
-int g_debug_lines = 0;
+bool g_bones_ready = false;
 
 // Kenshi 1.0.68 layout (KenshiLib names, verified live in 0.3.x / field note):
 // PlayerInterface+0x30 -> CameraClass; CameraClass+0x68 -> Ogre::Camera*.
@@ -135,6 +158,8 @@ bool game_has_focus() {
 void reload_settings() {
   const Settings s = load_settings(game_directory());
   g_eye_height = s.first_person_eye_height;
+  g_eye_offset = s.first_person_eye_offset;
+  g_hide_head = s.hide_head_in_first_person;
   g_near_clip = s.first_person_near_clip;
   g_toggle_vk = parse_key(s.toggle_camera, VK_F6);
 }
@@ -157,8 +182,72 @@ bool finite(const Vec3& v) {
   return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
+Vec3 transform_point(const float* m, const Vec3& p) {
+  return {m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3],
+          m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7],
+          m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]};
+}
+
+// MSVC 2010 x64 std::string is 0x28 bytes. The member order (allocator first or last) is not
+// confirmed for this build, so both are tried; a name only counts on an exact match.
+bool string_equals(const void* str, const char* expected) {
+  const size_t expected_size = std::strlen(expected);
+  const auto* bytes = static_cast<const uint8_t*>(str);
+  if (!readable(bytes, 0x28)) {
+    return false;
+  }
+  const size_t buffer_offsets[2] = {0x8, 0x0};
+  for (size_t buffer : buffer_offsets) {
+    const uint64_t size = *reinterpret_cast<const uint64_t*>(bytes + buffer + 0x10);
+    const uint64_t capacity = *reinterpret_cast<const uint64_t*>(bytes + buffer + 0x18);
+    if (size != expected_size || capacity < size || capacity < 15) {
+      continue;
+    }
+    const char* data = capacity < 16 ? reinterpret_cast<const char*>(bytes + buffer)
+                                     : *reinterpret_cast<const char* const*>(bytes + buffer);
+    if (readable(data, size) && std::memcmp(data, expected, size) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void* guarded_find_head_bone(void* entity, int* bone_count) {
+  __try {
+    void* skeleton = g_api.get_skeleton(entity);
+    if (!skeleton) {
+      return nullptr;
+    }
+    const unsigned short count = g_api.num_bones(skeleton);
+    *bone_count = count;
+    for (unsigned short i = 0; i < count && i < 512; ++i) {
+      void* bone = g_api.bone_by_index(skeleton, i);
+      if (bone && string_equals(g_api.bone_name(bone), "Bip01 Head")) {
+        return bone;
+      }
+    }
+    return nullptr;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    g_faulted = true;
+    return nullptr;
+  }
+}
+
+void update_bone_cache(void* entity) {
+  if (entity == g_bone_entity) {
+    return;
+  }
+  g_bone_entity = entity;
+  int bone_count = 0;
+  g_head_bone = guarded_find_head_bone(entity, &bone_count);
+  std::ostringstream m;
+  m << "camera: body skeleton bones=" << bone_count << " head_bone=0x" << std::hex
+    << reinterpret_cast<uintptr_t>(g_head_bone);
+  log_info(m.str());
+}
+
 // All OGRE calls below run inside SEH; any fault disables the camera feature until restart.
-bool guarded_eye_position(void* entity, Vec3* eye) {
+bool guarded_eye_position(void* entity, Vec3* eye, Vec3* body_out) {
   __try {
     void* body_node = g_api.get_parent_node(entity);
     if (!body_node) {
@@ -166,10 +255,36 @@ bool guarded_eye_position(void* entity, Vec3* eye) {
     }
     Vec3 base{};
     g_api.derived_position(body_node, &base);
-    *eye = {base.x, base.y + g_eye_height, base.z};
-    return true;
+    *body_out = base;
+    if (g_head_bone) {
+      // Bone position is in entity space; the entity's parent node transform takes it to render space.
+      const Vec3 head_local = *g_api.bone_derived_position(g_head_bone);
+      const Vec3 head = transform_point(g_api.parent_full_transform(entity), head_local);
+      *eye = {head.x, head.y + g_eye_offset, head.z};
+    } else {
+      *eye = {base.x, base.y + g_eye_height, base.z};
+    }
+    return finite(*eye);
   } __except (EXCEPTION_EXECUTE_HANDLER) {
     g_faulted = true;
+    return false;
+  }
+}
+
+void guarded_hide_head() {
+  __try {
+    const Vec3 tiny{0.01f, 0.01f, 0.01f};
+    g_api.set_bone_size(g_head_bone, &tiny);
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    g_faulted = true;
+  }
+}
+
+bool guarded_camera_world(void* camera, Vec3* out) {
+  __try {
+    *out = *g_api.camera_derived_position(camera);
+    return true;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
     return false;
   }
 }
@@ -269,7 +384,9 @@ void enter_first_person(void* player_interface, void* character) {
   }
   g_camera = camera;
   g_first_person = true;
-  g_debug_lines = 0;
+  g_bone_entity = nullptr;
+  g_head_bone = nullptr;
+  g_trace_lines = 0;
   std::ostringstream m;
   m << "camera: first person on, eye_height=" << g_eye_height << " near_clip=" << g_near_clip
     << " saved_local=(" << g_saved_local_position.x << ',' << g_saved_local_position.y << ','
@@ -314,14 +431,39 @@ bool camera_init(void* ogre_module) {
     log_error("camera: required OgreMain exports are missing; first person disabled");
     return false;
   }
+  g_api.get_skeleton = reinterpret_cast<GetSkeletonFn>(
+      proc("?getSkeleton@Entity@Ogre@@QEBAPEAVOldSkeletonInstance@2@XZ"));
+  g_api.num_bones = reinterpret_cast<SkeletonNumBonesFn>(
+      proc("?getNumBones@Skeleton@Ogre@@UEBAGXZ"));
+  g_api.bone_by_index = reinterpret_cast<SkeletonBoneByIndexFn>(
+      proc("?getBone@Skeleton@Ogre@@UEBAPEAVOldBone@2@G@Z"));
+  g_api.bone_name = reinterpret_cast<OldNodeNameFn>(proc(
+      "?getName@OldNode@Ogre@@QEBAAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ"));
+  g_api.bone_derived_position = reinterpret_cast<OldNodeVec3RefFn>(
+      proc("?_getDerivedPosition@OldNode@Ogre@@UEBAAEBVVector3@2@XZ"));
+  g_api.parent_full_transform = reinterpret_cast<MatrixRefFn>(
+      proc("?_getParentNodeFullTransform@MovableObject@Ogre@@QEBAAEBVMatrix4@2@XZ"));
+  g_api.set_bone_size = reinterpret_cast<SetBoneSizeFn>(
+      proc("?setBoneSize@OldBone@Ogre@@QEAAXAEBVVector3@2@@Z"));
+  g_api.camera_derived_position = reinterpret_cast<CameraGetVec3RefFn>(
+      proc("?getDerivedPosition@Camera@Ogre@@QEBAAEBVVector3@2@XZ"));
+  g_bones_ready = g_api.get_skeleton && g_api.num_bones && g_api.bone_by_index &&
+                  g_api.bone_name && g_api.bone_derived_position &&
+                  g_api.parent_full_transform && g_api.set_bone_size;
+  g_ready = g_ready && g_api.camera_derived_position;
+  if (!g_ready) {
+    log_error("camera: Camera::getDerivedPosition export missing; first person disabled");
+    return false;
+  }
   reload_settings();
   std::ostringstream m;
-  m << "camera: OGRE exports resolved; toggle key vk=0x" << std::hex << g_toggle_vk;
+  m << "camera: bone exports " << (g_bones_ready ? "resolved" : "MISSING (eye from body node)") << ";";
+  m << " OGRE exports resolved; toggle key vk=0x" << std::hex << g_toggle_vk;
   log_info(m.str());
   return true;
 }
 
-void camera_frame(void* player_interface, void* character) {
+void camera_frame(void* player_interface, void* character, const char* source) {
   if (!g_ready) {
     return;
   }
@@ -363,19 +505,36 @@ void camera_frame(void* player_interface, void* character) {
     leave_first_person("no selected character body");
     return;
   }
+  if (g_bones_ready) {
+    update_bone_cache(entity);
+  }
   Vec3 eye{};
+  Vec3 body{};
   Vec3 local{};
-  if (!guarded_eye_position(entity, &eye) || !guarded_place_camera(camera, eye, &local)) {
+  if (!guarded_eye_position(entity, &eye, &body) || !guarded_place_camera(camera, eye, &local)) {
     if (g_faulted) {
       log_error("camera: guarded fault while placing camera");
     }
     return;
   }
-  if (g_debug_lines < 5) {
-    ++g_debug_lines;
+  if (g_hide_head && g_head_bone) {
+    guarded_hide_head();
+  }
+
+  // Movement trace: twice a second, max 120 lines per first-person session.
+  const ULONGLONG now = GetTickCount64();
+  if (g_trace_lines < 120 && now - g_last_trace_ms >= 500) {
+    g_last_trace_ms = now;
+    ++g_trace_lines;
+    Vec3 cam{};
+    const bool cam_ok = guarded_camera_world(camera, &cam);
     std::ostringstream m;
-    m << "camera: eye=(" << eye.x << ',' << eye.y << ',' << eye.z << ") local=(" << local.x << ','
+    m << "camera trace [" << source << "] body=(" << body.x << ',' << body.y << ',' << body.z
+      << ") eye=(" << eye.x << ',' << eye.y << ',' << eye.z << ") local=(" << local.x << ','
       << local.y << ',' << local.z << ')';
+    if (cam_ok) {
+      m << " camera_world_prev=(" << cam.x << ',' << cam.y << ',' << cam.z << ')';
+    }
     log_info(m.str());
   }
 }

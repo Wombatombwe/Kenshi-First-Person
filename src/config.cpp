@@ -151,6 +151,7 @@ Settings load_settings(const std::wstring& game_dir) {
   apply_float(table, "camera", "thirdpersondistance", s.third_person_distance);
   apply_float(table, "camera", "firstpersoneyeheight", s.first_person_eye_height);
   apply_float(table, "camera", "firstpersonnearclip", s.first_person_near_clip);
+  apply_float(table, "camera", "firstpersoneyeoffset", s.first_person_eye_offset);
 
   apply_string(table, "movement", "forward", s.forward);
   apply_string(table, "movement", "backward", s.backward);
